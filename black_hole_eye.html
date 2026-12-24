@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Black Hole Eye</title>
+<style>
+  html, body { margin:0; height:100%; background:#000; overflow:hidden; }
+  body { display:flex; align-items:center; justify-content:center; }
+  canvas { width:min(100vw, 142.8vh); height:auto; cursor:crosshair; }
+</style>
+</head>
+<body>
+<canvas id="screen"></canvas>
+<script>
+// Black Hole Eye. Move the mouse: the eye follows. Click: full screen.
+const COLS = 200, ROWS = 110, CW = 5, CH = 7;   // character grid
+const W = COLS * CW, H = ROWS * CH, LOOP = 9;
+const CHARS = " .'`:-~+=*ictfjrxnuvzXYUJCLQ0OZmwqpdbkhao#MW&8%B@";
+const TAU = Math.PI * 2;
+
+function makeCanvas(w, h) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  return [c, c.getContext("2d", { willReadFrequently: true })];
+}
+let seed = 11;
+const rand = (a = 0, b = 1) => a + (b - a) * ((seed = seed * 16807 % 2147483647) / 2147483647);
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const smooth = (a, b, t) => { const k = clamp((t - a) / (b - a)); return k * k * (3 - 2 * k); };
+
+function radial(g, x, y, r0, r1, stops) {
+  const gr = g.createRadialGradient(x, y, r0, x, y, r1);
+  stops.forEach(([o, c]) => gr.addColorStop(o, c));
+  return gr;
+}
+function disc(g, x, y, r, style) {
+  g.fillStyle = style; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+}
+
+// ---------- iris: painted once, fibre by fibre ----------
+const [iris, ig] = makeCanvas(1000, 1000);
+ig.translate(500, 500);
+disc(ig, 0, 0, 490, radial(ig, 0, 0, 150, 490,
+  [[0, "#9a6a22"], [0.25, "#5f8a6a"], [0.6, "#2f7f91"], [0.88, "#1b5066"], [1, "#06161f"]]));
+ig.lineCap = "round";
+const colours = ["#8fd6d0", "#3fa0b0", "#d9f3e6", "#0f3b4c", "#63b59c", "#08222e"];
+for (let i = 0; i < 1300; i++) {
+  const a = rand(0, TAU), r0 = rand(160, 330), r1 = r0 + rand(40, 160), bend = rand(-0.07, 0.07);
+  ig.strokeStyle = colours[Math.floor(rand(0, 6))];
+  ig.globalAlpha = rand(0.2, 0.7); ig.lineWidth = rand(2, 8);
+  ig.beginPath();
+  ig.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+  ig.quadraticCurveTo(Math.cos(a + bend) * (r0 + r1) / 2, Math.sin(a + bend) * (r0 + r1) / 2,
+                      Math.cos(a) * Math.min(r1, 470), Math.sin(a) * Math.min(r1, 470));
+  ig.stroke();
+}
+for (let i = 0; i < 500; i++) {          // golden ring around the pupil
+  const a = rand(0, TAU), r = rand(150, 250);
+  ig.strokeStyle = rand() > 0.5 ? "#ffcf5a" : "#b8741c";
+  ig.globalAlpha = rand(0.3, 0.8); ig.lineWidth = rand(3, 9);
+  ig.beginPath(); ig.moveTo(Math.cos(a) * 150, Math.sin(a) * 150);
+  ig.lineTo(Math.cos(a + rand(-0.05, 0.05)) * r, Math.sin(a + rand(-0.05, 0.05)) * r); ig.stroke();
+}
+ig.globalAlpha = 1;
+disc(ig, 0, 0, 495, radial(ig, 0, 0, 380, 495, [[0, "#0000"], [0.75, "#020c12aa"], [1, "#020c1200"]]));
+
+// ---------- black hole ----------
+const streaks = Array.from({ length: 320 }, () => {
+  const k = rand();
+  return { r: 1.35 + k * 2.3, a: rand(0, TAU), len: rand(0.4, 1.8), w: rand(0.02, 0.07), o: rand(0.35, 1),
+           c: k < 0.15 ? "#fff6dd" : k < 0.45 ? "#ffc04d" : k < 0.75 ? "#ff6a1f" : "#b3261e" };
+});
+
+// half of the spinning disk: from = PI is the far side, 0 is the near side
+function diskHalf(g, R, t, from) {
+  g.save();
+  g.beginPath(); g.rect(-5 * R, from ? -5 * R : 0, 10 * R, 5 * R); g.clip();
+  g.scale(1, 0.24);
+  for (const q of streaks) {
+    const a = q.a + t * 5 / Math.pow(q.r, 1.5);   // inner gas orbits faster
+    g.globalAlpha = q.o; g.strokeStyle = q.c; g.lineWidth = q.w * R * 2;
+    g.beginPath(); g.arc(0, 0, q.r * R, a, a + q.len); g.stroke();
+  }
+  g.restore();
+}
+
+function blackHole(g, R, t) {
+  g.lineCap = "round";
+  disc(g, 0, 0, R * 3, radial(g, 0, 0, R, R * 3, [[0, "#ff7a2255"], [1, "#0000"]]));
+  diskHalf(g, R, t, Math.PI);
+  // light bent around the hole
+  disc(g, 0, 0, R * 1.6, radial(g, 0, 0, R, R * 1.6,
+    [[0, "#fff8e0"], [0.2, "#ffc247"], [0.6, "#e2501acc"], [1, "#0000"]]));
+  disc(g, 0, 0, R * 1.05, "#000");
+  diskHalf(g, R, t, 0);
+}
+
+const stars = Array.from({ length: 350 }, () => [rand(0, W), rand(0, H), rand(1, 3.5), rand(0, TAU)]);
+
+// ---------- the eye ----------
+const skinDots = Array.from({ length: 1600 }, () => [rand(-750, 750), rand(-520, 520), rand(3, 13), rand()]);
+const veins = Array.from({ length: 26 }, (_, i) => {
+  const side = i % 2 ? 1 : -1;
+  let x = side * rand(300, 400), y = rand(-90, 90);
+  return Array.from({ length: 7 }, () => [x, y += rand(-18, 18), x -= side * rand(12, 30)].slice(0, 2));
+});
+const topLashes = Array.from({ length: 110 }, (_, i) => [i / 109 + rand(-0.006, 0.006), rand(0.7, 1.25), rand(-14, 14)]);
+const lowLashes = Array.from({ length: 60 }, (_, i) => [i / 59, rand(0.6, 1.2), rand(-8, 8)]);
+
+const bez = (p, t) => {                 // point on a cubic curve
+  const u = 1 - t;
+  return [0, 1].map(k => u*u*u*p[0][k] + 3*u*u*t*p[1][k] + 3*u*t*t*p[2][k] + t*t*t*p[3][k]);
+};
+
+function lash(g, x, y, dx, dy, curl, width) {
+  g.lineWidth = width;
+  g.beginPath(); g.moveTo(x, y);
+  g.quadraticCurveTo(x + dx * 0.3, y + dy, x + dx, y + dy * 0.75 + curl);
+  g.stroke();
+}
+
+const [scene, s] = makeCanvas(W, H);
+
+function drawEye(open, gazeX, gazeY, pupilR, p, t) {
+  const zoom = Math.pow(16, p);
+  s.setTransform(1, 0, 0, 1, 0, 0);
+  s.fillStyle = "#a96c55"; s.fillRect(0, 0, W, H);
+  // zoom towards the pupil
+  const k = W / 1100;
+  s.setTransform(k * zoom, 0, 0, k * zoom,
+                 W / 2 - gazeX * k * zoom * p, H / 2 - gazeY * k * zoom * p);
+
+  // skin: soft light and pores
+  s.fillStyle = radial(s, 0, -40, 100, 750, [[0, "#d29678"], [0.55, "#a5684f"], [1, "#3d211b"]]);
+  s.fillRect(-900, -700, 1800, 1400);
+  for (const [x, y, r, v] of skinDots) disc(s, x, y, r, v > 0.5 ? "#f0bc9c18" : "#4a1f1820");
+
+  const lid = 145 - 385 * open;
+  const top = [[-430, 25], [-230, lid], [180, lid - 15], [430, -5]];
+  const bot = [[-430, 25], [-220, 225], [210, 215], [430, -5]];
+  const eyePath = () => {
+    s.beginPath(); s.moveTo(...top[0]);
+    s.bezierCurveTo(...top[1], ...top[2], ...top[3]);
+    s.bezierCurveTo(...bot[2], ...bot[1], ...bot[0]);
+  };
+
+  // eyelid fold and eyebrow
+  s.filter = "blur(8px)";
+  s.strokeStyle = "#4e2a22cc"; s.lineWidth = 18;
+  s.beginPath(); s.moveTo(-440, -40); s.bezierCurveTo(-250, -285, 200, -300, 455, -75); s.stroke();
+  s.filter = "none";
+  s.strokeStyle = "#24140ecc"; s.lineCap = "round";
+  for (let i = 0; i < 260; i++) {
+    const [x, y] = bez([[-450, -275], [-270, -420], [150, -450], [500, -290]], i / 260);
+    s.lineWidth = 3 + (i % 3);
+    s.beginPath(); s.moveTo(x, y + (i * 37 % 50) - 15);
+    s.lineTo(x + 55, y + (i * 23 % 40) - 45); s.stroke();
+  }
+
+  s.save(); eyePath(); s.clip();
+  // eyeball, shaded like a sphere
+  s.fillStyle = radial(s, 0, -20, 80, 460, [[0, "#f4efe9"], [0.55, "#d8ccc6"], [1, "#6e4a48"]]);
+  s.fillRect(-500, -350, 1000, 700);
+  s.strokeStyle = "#b0302866"; s.lineWidth = 3;
+  for (const v of veins) { s.beginPath(); v.forEach(q => s.lineTo(...q)); s.stroke(); }
+  disc(s, -415, 25, 42, "#b5615c");       // tear duct
+
+  // iris and pupil
+  s.drawImage(iris, gazeX - 175, gazeY - 175, 350, 350);
+  disc(s, gazeX, gazeY, pupilR, "#000");
+
+  // the universe inside the pupil (drawn in screen space)
+  const m = s.getTransform();
+  const cx = m.a * gazeX + m.e, cy = m.d * gazeY + m.f;
+  s.save(); s.beginPath(); s.arc(gazeX, gazeY, pupilR, 0, TAU); s.clip();
+  s.setTransform(1, 0, 0, 1, 0, 0);
+  s.globalAlpha = smooth(0.05, 0.5, p);
+  for (const [x, y, r, ph] of stars) disc(s, x, y, r * (0.7 + 0.3 * Math.sin(t * 3 + ph)), "#fff");
+  s.translate(cx, cy); s.rotate(-0.18);
+  blackHole(s, W * (0.012 + 0.11 * p * p), t);
+  s.restore();
+
+  // shadow cast by the upper lid
+  s.filter = "blur(16px)"; s.strokeStyle = "#2a0f0caa"; s.lineWidth = 55;
+  s.beginPath(); s.moveTo(...top[0]); s.bezierCurveTo(...top[1], ...top[2], ...top[3]); s.stroke();
+  s.filter = "none";
+
+  // wet reflections
+  s.globalAlpha = clamp(1 - 3 * p);
+  s.fillStyle = "#fff"; s.beginPath();
+  s.ellipse(gazeX - 62, gazeY - 55, 30, 21, -0.6, 0, TAU); s.fill();
+  disc(s, gazeX + 58, gazeY + 50, 10, "#ffffffbb");
+  s.restore();
+
+  // lid edges
+  s.strokeStyle = "#3a1812"; s.lineWidth = 15;
+  s.beginPath(); s.moveTo(...top[0]); s.bezierCurveTo(...top[1], ...top[2], ...top[3]); s.stroke();
+  s.strokeStyle = "#d58c80"; s.lineWidth = 9;
+  s.beginPath(); s.moveTo(...bot[0]); s.bezierCurveTo(...bot[1], ...bot[2], ...bot[3]); s.stroke();
+
+  // eyelashes
+  s.strokeStyle = "#140a08";
+  for (const [u, len, j] of topLashes) {
+    const [x, y] = bez(top, u), side = u - 0.45, grow = Math.sin(u * Math.PI) * 0.6 + 0.4;
+    lash(s, x, y, side * 150 * len + j, -(95 - 190 * (1 - open)) * grow * len, -18 * open, 5);
+  }
+  for (const [u, len, j] of lowLashes) {
+    const [x, y] = bez(bot, u);
+    lash(s, x, y + 4, (u - 0.45) * 70 + j, 42 * len * Math.sin(u * Math.PI), 0, 2.5);
+  }
+}
+
+// ---------- turn the picture into characters ----------
+const canvas = document.getElementById("screen");
+canvas.width = W; canvas.height = H;
+const ctx = canvas.getContext("2d");
+const out = ctx.createImageData(W, H);
+const [, small] = makeCanvas(COLS, ROWS);
+const [, gc] = makeCanvas(CW, CH);
+const atlas = [...CHARS].map(c => {
+  gc.clearRect(0, 0, CW, CH);
+  gc.font = "bold 8px Consolas, Menlo, monospace";
+  gc.textAlign = "center"; gc.textBaseline = "middle"; gc.fillStyle = "#fff";
+  gc.fillText(c, CW / 2, CH / 2);
+  const d = gc.getImageData(0, 0, CW, CH).data;
+  return Float32Array.from({ length: CW * CH }, (_, i) => d[i * 4 + 3] / 255);
+});
+
+function toAscii() {
+  small.drawImage(scene, 0, 0, COLS, ROWS);
+  const px = small.getImageData(0, 0, COLS, ROWS).data;
+  const d = out.data;
+  for (let row = 0, i = 0; row < ROWS; row++)
+    for (let col = 0; col < COLS; col++, i += 4) {
+      const r = px[i], g = px[i + 1], b = px[i + 2];
+      const lum = (r * 0.3 + g * 0.59 + b * 0.11) / 255;
+      const glyph = atlas[Math.floor(Math.pow(lum, 0.7) * (CHARS.length - 1))];
+      for (let y = 0; y < CH; y++) {
+        let o = ((row * CH + y) * W + col * CW) * 4;
+        for (let x = 0; x < CW; x++, o += 4) {
+          const a = 0.5 + glyph[y * CW + x];
+          d[o] = r * a; d[o + 1] = g * a; d[o + 2] = b * a; d[o + 3] = 255;
+        }
+      }
+    }
+  ctx.putImageData(out, 0, 0);
+}
+
+// ---------- animation ----------
+let mouse = null, gx = 0, gy = 0;
+canvas.onmousemove = e => {
+  const b = canvas.getBoundingClientRect();
+  mouse = [(e.clientX - b.left) / b.width - 0.5, (e.clientY - b.top) / b.height - 0.5];
+};
+canvas.onmouseleave = () => mouse = null;
+canvas.onclick = () => document.fullscreenElement
+  ? document.exitFullscreen() : document.body.requestFullscreen?.();
+
+function render(t) {
+  t %= LOOP;
+  const p = smooth(2.3, 4.1, t) - smooth(6.1, 7.7, t);   // 0 = eye, 1 = black hole
+  let open = 1;
+  for (const b of [0.9, 8.4]) open *= 1 - Math.exp(-(((t - b) / 0.08) ** 2));
+  // the eye glances around, or follows the mouse
+  const look = smooth(0.15, 0.3, t) - 2 * smooth(1.25, 1.4, t) + smooth(1.8, 1.95, t);
+  const tx = mouse ? mouse[0] * 190 : look * 70;
+  const ty = mouse ? mouse[1] * 110 : 0;
+  gx += (tx - gx) * 0.28; gy += (ty - gy) * 0.28;
+  const pupil = 66 + 5 * Math.sin(t * 2.1) + 24 * smooth(1.7, 2.4, t) * (1 - smooth(7.6, 8.4, t));
+  drawEye(open, gx, gy, pupil, p, t);
+  toAscii();
+}
+
+let start = null;
+function tick(now) {
+  start ??= now;
+  render((now - start) / 1000);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
